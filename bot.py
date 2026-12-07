@@ -8,7 +8,7 @@ TOKEN = os.environ.get("TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
 
 def get_price(symbol):
-    url = f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}"
+  url = f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}"
     data = json.loads(urllib.request.urlopen(urllib.request.Request(url)).read())
     return float(data["price"])
 
