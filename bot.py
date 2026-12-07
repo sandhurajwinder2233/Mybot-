@@ -12,7 +12,7 @@ def get_json(url):
     return None
 def ema(prices, period):
   if len(prices) < period: return None
-    k = 2 / (period + 1)
+        k = 2 / (period + 1)
     e = prices[0]
     for p in prices[1:]:
       e = p*k + e*(1-k)
