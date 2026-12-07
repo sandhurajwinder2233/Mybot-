@@ -6,7 +6,7 @@ CHAT_ID = "5418696516"
 def get_klines(sym):
     url = f"https://api.binance.com/api/v3/klines?symbol={sym}&interval=1m&limit=50"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    data = json.loads(urllib.request.urlopen(req, timeout=10).read())
+data = json.loads(urllib.request.urlopen(urllib.request.request(url)).read())
     closes = [float(x[4]) for x in data]
     vols = [float(x[5]) for x in data]
     return closes, vols
