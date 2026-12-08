@@ -7,7 +7,7 @@ CHAT_ID = os.environ.get("CHAT_ID", "5418696516")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "Bot Live - Signal Bot"
+  return "Bot Live"
 
 threading.Thread(target=lambda: app.run(host="0.0.0.0", port=10000), daemon=True).start()
 
