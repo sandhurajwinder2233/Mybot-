@@ -1,188 +1,76 @@
-import os
-import time
-import json
-import threading
-import urllib.request
-import urllib.parse
-from flask import Flask
-
+import urllib.request, json, time, ssl, os, urllib.parse, datetime
+ssl._create_default_https_context = ssl._create_unverified_context
 TOKEN = os.environ.get("TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
-
-
-def get_json(url):
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return json.loads(r.read().decode())
-    except Exception as e:
-        print("Error:", e)
-        return None
-
-
-def ema(prices, period):
-    if len(prices) < period:
-        return None
-    k = 2 / (period + 1)
-    e = prices[0]
-    for p in prices[1:]:
-        e = p * k + e * (1 - k)
-    return e
-
-
-def rsi(prices, period=14):
-    if len(prices) < period + 1:
-        return 50
-    gains, losses = [], []
-    for i in range(1, period + 1):
-        d = prices[-i] - prices[-i - 1]
-        gains.append(max(d, 0))
-        losses.append(max(-d, 0))
-    ag = sum(gains) / period
-    al = sum(losses) / period
-    if al == 0:
-        return 100
-    rs = ag / al
-    return 100 - (100 / (1 + rs))
-
-
-def analyze(symbol, prices):
-    now = prices[-1]
-    e50 = ema(prices, 50)
-    e200 = ema(prices, 200)
-    r = rsi(prices)
-
-    # Bollinger
-    last20 = prices[-20:]
-    ma20 = sum(last20) / 20
-    std = (sum((x - ma20) ** 2 for x in last20) / 20) ** 0.5
-    upper = ma20 + 2 * std
-    lower = ma20 - 2 * std
-
-    # MACD simple
-    e12 = ema(prices, 12)
-    e26 = ema(prices, 26)
-    macd = e12 - e26 if e12 and e26 else 0
-
-    # 22 Year High/Low
-    high22 = max(prices)
-    low22 = min(prices)
-
-    # Score System - 6 Strategies
-    score = 0
-    reasons = []
-    if e50 and now > e50:
-        score += 1
-        reasons.append("✅ EMA50 upar")
-    else:
-        reasons.append("❌ EMA50 thalle")
-
-    if e200 and now > e200:
-        score += 1
-        reasons.append("✅ EMA200 upar - Long Trend Bullish")
-    else:
-        reasons.append("❌ EMA200 thalle")
-
-    if macd > 0:
-        score += 1
-        reasons.append("✅ MACD Bullish")
-    else:
-        reasons.append("❌ MACD Bearish")
-
-    if 50 < r < 70:
-        score += 1
-        reasons.append(f"✅ RSI Strong {r:.1f}")
-    elif r <= 30:
-        score += 1
-        reasons.append(f"✅ RSI Oversold {r:.1f} - Reversal chance")
-    else:
-        reasons.append(f"❌ RSI {r:.1f}")
-
-    if now < lower:
-        score += 1
-        reasons.append("✅ Bollinger Lower - Bounce chance")
-    elif now > upper:
-        reasons.append("❌ Bollinger Upper - Overbought")
-    else:
-        score += 1
-        reasons.append("✅ Bollinger Mid - Stable")
-
-    # Support/Resistance
-    if now > (high22 + low22) / 2:
-        score += 1
-        reasons.append("✅ 22Y Mid Level upar")
-    else:
-        reasons.append("❌ 22Y Mid Level thalle")
-
-    accuracy = int((score / 6) * 100)
-    if score >= 5:
-        signal = "🟢 STRONG BUY"
-    elif score >= 4:
-        signal = "🟢 BUY"
-    elif score >= 3:
-        signal = "🟡 WAIT / SIDEWAYS"
-    elif score >= 2:
-        signal = "🔴 SELL"
-    else:
-        signal = "🔴 STRONG SELL"
-
-    return now, r, e50, e200, high22, low22, accuracy, signal, reasons
-
-
-def get_btc_prices():
-    data = get_json("https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365")
-    return [p[1] for p in data["prices"]] if data else None
-
-
-def get_gold_price():
-    d = get_json("https://data-asg.goldprice.org/dbXRates/USD")
-    if d and "items" in d:
-        return d["items"][0]["curr"]
-    d2 = get_json("https://api.gold-api.com/price/XAU")
-    return d2.get("price") if d2 else None
-
+prices = []
+last_signal = ""
+trades_today = 0
 
 def send(msg):
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-    data = urllib.parse.urlencode({"chat_id": CHAT_ID, "text": msg}).encode()
-    try:
-        urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=10)
-    except Exception as e:
-        print(e)
+    try:
+        url = f"https://api.telegram.org/bot{TOKEN}/sendMessage?chat_id={CHAT_ID}&text={urllib.parse.quote(msg)}"
+        urllib.request.urlopen(url, timeout=5)
+    except: pass
 
+def get_gold():
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/XAUUSD=X?interval=5m&range=2d"
+    req = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0"})
+    d = json.loads(urllib.request.urlopen(req, timeout=10).read())
+    q = d['chart']['result'][0]['indicators']['quote'][0]
+    closes = [x for x in q['close'] if x]
+    highs = [x for x in q['high'] if x]
+    lows = [x for x in q['low'] if x]
+    return closes[-1], closes, highs, lows
 
-def main():
-    app = Flask(__name__)
+print("GOLD PRO BOT STARTED - Liquidity + Session + Fibo")
+send("✅ GOLD PRO BOT STARTED\nLiquidity + London/NY Session + Fibonacci 0.618\n50 AUD | 0.01 LOT | Max 2/Day")
 
-    @app.route('/')
-    def home():
-        return "Bot is running!"
-
-    threading.Thread(target=lambda: app.run(host="0.0.0.0", port=10000), daemon=True).start()
-    send("🤖 SMART HIGH ACCURACY BOT STARTED\nBTC + XAUUSD | 22Y Chart | 6 Strategies")
-
-    while True:
-        btc_prices = get_btc_prices()
-        gold = get_gold_price()
-        msg = "📊 SMART BOARD - HIGH ACCURACY\n\n"
-        if btc_prices:
-            now, r, e50, e200, h, l, acc, sig, rea = analyze("BTC", btc_prices)
-            msg += (
-                f"₿ BTC: ${now:,.2f}\n"
-                f"{sig} | Accuracy: {acc}%\n"
-                f"RSI: {r:.1f} | EMA50: ${e50:,.0f} | EMA200: ${e200:,.0f}\n"
-                f"22Y High: ${h:,.0f} Low: ${l:,.0f}\n"
-                + "\n".join(rea)
-                + "\n\n"
-            )
-        if gold:
-            msg += (
-                f"🥇 XAUUSD GOLD: ${gold:,.2f}\n"
-                f"Gold: Live Price + BTC Trend naal match karke trade karo\n"
-            )
-        send(msg)
-        time.sleep(3600)
-
-
-if __name__ == "__main__":
-    main()
+while True:
+    try:
+        price, closes, highs, lows = get_gold()
+        # 1. SESSION FILTER
+        hour = datetime.datetime.utcnow().hour
+        is_london = 7 <= hour < 11
+        is_ny = 12 <= hour < 16
+        session = "LONDON" if is_london else "NEW YORK" if is_ny else "ASIAN/OFF"
+        if not (is_london or is_ny):
+            print(f"GOLD {price:.2f} | Session {session} - NO TRADE")
+            time.sleep(120)
+            continue
+        # 2. TREND + RSI
+        fast = sum(closes[-5:])/5
+        slow = sum(closes[-20:])/20
+        gains=[]; losses=[]
+        for i in range(1,15):
+            diff = closes[-i]-closes[-i-1]
+            gains.append(max(diff,0)); losses.append(max(-diff,0))
+        rs = (sum(gains)/14)/(sum(losses)/14+0.00001)
+        rsi = 100-(100/(1+rs))
+        # 3. LIQUIDITY SWEEP
+        recent_high = max(highs[-25:-5])
+        recent_low = min(lows[-25:-5])
+        swept_high = max(highs[-5:]) > recent_high and price < recent_high
+        swept_low = min(lows[-5:]) < recent_low and price > recent_low
+        # 4. FIBONACCI 0.618
+        swing_high = max(highs[-50:])
+        swing_low = min(lows[-50:])
+        fib_618_buy = swing_low + (swing_high-swing_low)*0.382
+        fib_618_sell = swing_low + (swing_high-swing_low)*0.618
+        near_fib_buy = abs(price - fib_618_buy) < 3
+        near_fib_sell = abs(price - fib_618_sell) < 3
+        print(f"GOLD {price:.2f} | {session} | RSI {rsi:.1f} | SweepH {swept_high} SweepL {swept_low} | FiboBuy {near_fib_buy} FiboSell {near_fib_sell}")
+        signal = ""
+        if swept_low and near_fib_buy and fast > slow and 45 < rsi < 65 and trades_today < 2:
+            signal = "BUY"
+        elif swept_high and near_fib_sell and fast < slow and 35 < rsi < 55 and trades_today < 2:
+            signal = "SELL"
+        if signal and signal != last_signal:
+            sl = price - 20 if signal=="BUY" else price + 20
+            tp = price + 40 if signal=="BUY" else price - 40
+            send(f"🔥 GOLD {signal} @ {price:.2f}\nSession: {session} | RSI: {rsi:.1f}\nLiquidity Sweep + Fibo 0.618 ✅\nSL: {sl:.2f} | TP: {tp:.2f}\nLOT: 0.01 | MT5 ch la de")
+            last_signal = signal
+            trades_today += 1
+        time.sleep(120)
+    except Exception as e:
+        print("Error:", e)
+        time.sleep(120)
