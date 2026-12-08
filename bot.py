@@ -15,7 +15,7 @@ print("Bot chal gaya... BTC dekh reha aa...")
 prices = []
 
 while True:
-    try:
+try:
         url = "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT"
         data = json.loads(urllib.request.urlopen(url).read())
         price = float(data['price'])
